@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Billi Car Safari</title>
+<meta name="claude:search" content="A side-scrolling car game where a cat drives through mountains, ice and caves. Jump over obstacles, collect coins, and buy new cats and cars in the garage.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;--bg:#fff6e6;--ink:#2b2250;--card:#fff;--hi:#ff6b35;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d1836;--ink:#f6f0ff;--card:#2c2550}}
+:root[data-theme="dark"]{--bg:#1d1836;--ink:#f6f0ff;--card:#2c2550}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px 'Baloo 2',system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:10px}
+h1{margin:0;font-size:1.6rem;font-weight:800}
+header{display:flex;justify-content:space-between;align-items:center}
+canvas{display:block;width:100%;height:58vh;min-height:300px;border-radius:18px;touch-action:none;user-select:none}
+button{font:800 1rem 'Baloo 2',system-ui,sans-serif;border:0;border-radius:12px;padding:8px 14px;background:var(--hi);color:#fff;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink)}
+#pad{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px}#pad[hidden]{display:none}
+#pad button{padding:18px 4px;font-size:1.1rem;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#pad button:active{filter:brightness(.75)}
+#go{width:100%;font-size:1.3rem;margin:10px 0}
+h2{margin:8px 0 4px;font-size:1.1rem}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
+.row button{background:var(--card);color:var(--ink);border:3px solid transparent;font-size:.9rem}
+.row button.on{border-color:var(--hi)}
+.sw{display:block;width:34px;height:24px;margin:auto;border-radius:10px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Billi Car Safari 🐱</h1><b>🪙 <span id="coins">0</span></b> <button id="snd" aria-label="Awaaz on ya off">🔊</button></header>
+<canvas id="c" aria-label="Game: tap karke jump karo"></canvas>
+<div id="pad" hidden><button data-k="brake">🛑 Brake</button><button data-k="gas">⚡ Speed</button><button data-k="jump">⬆️ Jump</button></div>
+<button id="go">Game shuru karo</button>
+<div id="shop">
+<p id="msg">Brake aur Speed dabaye rakho. Jump do baar dabao = double jump. Keyboard: ← brake, → speed, Space jump.</p>
+<h2>Billi chuno</h2><div class="row" id="cats"></div>
+<h2>Car chuno</h2><div class="row" id="cars"></div>
+</div>
+</main>
+<script>
+const CATS=[['Mithu','#f39c3d',0],['Kaali','#3a3550',60],['Snowy','#f4f4f8',150],['Pinky','#ff9ec4',300]];
+const CARS=[['Laal Rani','#e63946',0,620,1],['Jeep (ooncha jump)','#2a9d5c',120,700,1],['Neeli Rocket (2x coin)','#2f6fed',300,640,2],['Sona Car (3x coin)','#f2b807',700,690,3]];
+let jumped=0,fast=0;
+const NAMES=['⛰️ Pahad','❄️ Ice','🕳️ Gufa','🏜️ Registan','🌃 Raat Sheher'];
+const goal=()=>(400+S.level*100)*10;
+const tasks=()=>[['🪙 Coins',got,8+Math.min(S.level,10)*2],['🪨 Rukavat paar',jumped,Math.min(2+S.level,7)],['⚡ Speed (sec)',Math.floor(fast),Math.min(2+S.level,7)]];
+let S={level:1,coins:0,best:0,cat:0,car:0,oc:[0],ov:[0]};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('billi')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('billi',JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const keys={brake:false,gas:false};
+let W=480,H=400,run=false,dist=0,h=0,vy=0,jumps=0,obs=[],coins=[],next=300,got=0,last=0;
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1,s=Math.min(r.height/400,r.width/440);cv.width=r.width*d;cv.height=r.height*d;g.setTransform(s*d,0,0,s*d,0,0);W=r.width/s;H=r.height/s;draw()}
+const zone=()=>(S.level-1)%5;
+const ground=x=>H-80-Math.sin((x+dist)/170)*28-Math.sin((x+dist)/67)*7;
+const box=(x,y,w,ht,c,r=0)=>{g.fillStyle=c;g.beginPath();g.roundRect?g.roundRect(x,y,w,ht,r):g.rect(x,y,w,ht);g.fill()};
+const circ=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+const poly=(c,p)=>{g.fillStyle=c;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.fill()};
+function scenery(z){
+box(0,0,W,H,['#8fd3ff','#cdeaff','#251c33','#ffe2a8','#141a3a'][z]);
+for(let i=-1;i<W/220+1;i++){const x=i*220-(dist*.3%220),b=H-70;
+if(z<2){const top=b-200+(i&1)*40;poly(['#6b8f71','#8fb4d9'][z],[[x-40,b],[x+110,top],[x+260,b]]);poly('#fff',[[x+80,top+34],[x+110,top],[x+140,top+34],[x+110,top+24]])}
+else if(z==2){poly('#40324f',[[x,0],[x+45,130],[x+90,0]]);poly('#40324f',[[x+120,0],[x+150,70],[x+180,0]]);circ(x+190,190,5,'#5ef2d6')}else if(z==3){circ(x+180,90,i==0?30:0,'#ffb000');poly('#e3a857',[[x-60,b],[x+60,b-100],[x+220,b]])}else{box(x,b-180,70,180,'#3b4a7a');box(x+90,b-120,80,120,'#4a5a90');for(let j=0;j<6;j++)box(x+12+(j%2)*32,b-165+Math.floor(j/2)*40,12,14,'#ffd86b')}}
+if(z==1)for(let i=0;i<40;i++)circ((i*97-dist*.5%W+W*9)%W,(i*53+dist*.2)%H,2,'#fff')}
+function car(x,y){
+const [,cc]=CARS[S.car],[,k]=CATS[S.cat];
+poly(k,[[x+34,y-66],[x+36,y-90],[x+48,y-74]]);poly(k,[[x+54,y-74],[x+66,y-90],[x+68,y-66]]);
+circ(x+51,y-58,19,k);
+const eye=S.cat==1?'#ffe14d':'#222';circ(x+52,y-62,3,eye);circ(x+64,y-62,3,eye);circ(x+60,y-54,2.5,'#e85d75');
+g.strokeStyle='#777';g.lineWidth=1.5;g.beginPath();for(const d of[-4,3]){g.moveTo(x+62,y-52);g.lineTo(x+82,y-52+d)}g.stroke();
+box(x,y-46,96,30,cc,12);box(x+68,y-60,4,16,'#dff6ff');box(x+88,y-38,9,9,'#fff3a0',4);
+for(const wx of[x+22,x+74]){circ(wx,y-14,14,'#222');circ(wx,y-14,6,'#ccc');const a=dist/14;circ(wx+Math.cos(a)*4,y-14+Math.sin(a)*4,2,'#222')}}
+function draw(){
+const z=zone();scenery(z);
+const p=[[0,H]];for(let x=0;x<=W+12;x+=12)p.push([x,ground(x)]);p.push([W+12,H]);
+poly(['#7a5230','#bfe8ff','#4a3b55','#d99a4e','#232a4d'][z],p);
+const road=(c,w,dy)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();p.slice(1,-1).forEach(q=>g.lineTo(q[0],q[1]+dy));g.stroke()};
+road(['#4cb944','#fff','#7d6a8c','#f2c879','#9aa0b5'][z],34,6);road(['#44444c','#5d7f99','#39343f','#6b5a4c','#2e2e38'][z],24,6);g.setLineDash([22,18]);g.lineDashOffset=dist%40;road('#ffd23f',3,8);g.setLineDash([]);
+for(const o of obs){const y=ground(o.x)+4;if(z==1)poly('#4aa8e0',[[o.x-18,y],[o.x,y-42],[o.x+18,y]]);else poly(['#6d6d72','','#a58bbd','#3f8f4a','#ff7a1a'][z],[[o.x-20,y],[o.x-12,y-28],[o.x+5,y-36],[o.x+20,y]])}
+for(const c of coins){const y=ground(c.x)-c.h;circ(c.x,y,11,'#c98a00');circ(c.x,y,8,'#ffd23f')}
+const fx=108+goal()-dist;if(fx<W+40){const fy=ground(fx)+18;box(fx,fy-130,6,130,'#888');for(let i=0;i<6;i++)for(let j=0;j<3;j++)box(fx+6+i*10,fy-130+j*10,10,10,(i+j)%2?'#fff':'#111')}
+car(60,ground(108)-h+6);
+g.fillStyle=z==2||z==4?'#fff':'#2b2250';g.font="800 18px 'Baloo 2',sans-serif";
+g.fillText('Level '+S.level+'  '+NAMES[z]+'  '+Math.floor(dist/10)+'/'+goal()/10+' m',14,26);
+g.font="800 14px 'Baloo 2',sans-serif";tasks().forEach(([n,v,t],i)=>g.fillText((v>=t?'✅ ':'⬜ ')+n+' '+Math.min(v,t)+'/'+t,14,48+i*18))}
+function tick(t){
+if(!run)return;const dt=Math.min((t-last)/1000,.033);last=t;
+if(keys.gas&&!keys.brake)fast+=dt;
+const base=Math.min(220+S.level*12,360)*(zone()==1?1.15:1);
+const sp=keys.brake?Math.max(170,base*.65):keys.gas?base*1.5:base;
+dist+=sp*dt;next-=sp*dt;
+vy-=1700*dt;h+=vy*dt;if(h<=0){h=0;vy=0;jumps=0}
+if(next<=0&&dist<goal()-800){const x=W+40;obs.push({x});const n=S.car;for(let i=0;i<4;i++)coins.push({x:x+110+i*34,h:40+(Math.random()<.4?70:0)});next=340+Math.random()*200}
+for(const o of obs)o.x-=sp*dt;for(const c of coins)c.x-=sp*dt;
+coins=coins.filter(c=>{if(Math.abs(c.x-108)<48&&Math.abs(c.h-(h+40))<45){const v=CARS[S.car][4];got+=v;S.coins+=v;tone(1200,1800,.1,'sine');$('coins').textContent=S.coins;return false}return c.x>-20});
+for(const o of obs)if(!o.done&&o.x<62){o.done=true;jumped++}
+obs=obs.filter(o=>o.x>-30);
+if(obs.some(o=>Math.abs(o.x-108)<46&&h<26))return end();
+if(dist>=goal())return end(true);
+draw();requestAnimationFrame(tick)}
+function end(win){run=false;keys.brake=keys.gas=false;$('pad').hidden=true;const m=Math.floor(dist/10);S.best=Math.max(S.best,m);save();draw();
+if(win){tone(500,1500,.6);say('शाबाश! लेवल पूरा हो गया!');const n=tasks().filter(a=>a[1]>=a[2]).length,bonus=30+n*20;S.coins+=bonus;$('msg').textContent=`🏁 Level ${S.level} poora! ${n}/3 task, bonus ${bonus} coins. Agli road: ${NAMES[S.level%5]}`;S.level++;save()}
+else{tone(300,60,.5,'sawtooth');say('अरे! टक्कर हो गई!');$('msg').textContent=`Takkar! 💥 Level ${S.level} phir try karo. ${got} coins mile.`}
+$('shop').hidden=false;$('go').hidden=false;$('go').textContent=win?'Level '+S.level+' shuru karo':'Phir se khelo';shop()}
+function start(){dist=h=vy=jumps=got=jumped=fast=0;obs=[];coins=[];next=200;run=true;sound();say('म्याऊं! चलो चलें!');$('shop').hidden=true;$('go').hidden=true;$('pad').hidden=false;scrollTo(0,0);size();last=performance.now();requestAnimationFrame(tick)}
+let ac,mute=false;
+function tone(a,b,t,type='triangle'){if(mute||!ac)return;const o=ac.createOscillator(),v=ac.createGain(),n=ac.currentTime;o.type=type;o.frequency.setValueAtTime(a,n);o.frequency.exponentialRampToValueAtTime(b,n+t);v.gain.setValueAtTime(.18,n);v.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(v);v.connect(ac.destination);o.start();o.stop(n+t)}
+function say(text){if(mute||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='hi-IN';u.pitch=1.6;speechSynthesis.speak(u)}
+function sound(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+function jump(){if(run&&jumps<2){tone(500,950,.25);vy=CARS[S.car][3]*(jumps?.8:1);jumps++}}
+function list(el,items,key,own){$(el).innerHTML='';items.forEach((it,i)=>{const b=document.createElement('button'),has=S[own].includes(i);
+b.innerHTML=`<span class="sw" style="background:${it[1]}"></span>${it[0]}<br>${S[key]==i?'✅ Chuna hua':has?'Chuno':'🪙 '+it[2]}`;
+if(S[key]==i)b.className='on';
+b.onclick=()=>{if(!has){if(S.coins<it[2]){$('msg').textContent=`${it[2]-S.coins} coins aur chahiye!`;return}S.coins-=it[2];S[own].push(i)}S[key]=i;save();shop();draw()};$(el).append(b)})}
+function shop(){$('coins').textContent=S.coins;list('cats',CATS,'cat','oc');list('cars',CARS,'car','ov')}
+$('go').onclick=start;
+$('snd').onclick=()=>{mute=!mute;$('snd').textContent=mute?'🔇':'🔊';if(mute&&window.speechSynthesis)speechSynthesis.cancel()};
+cv.addEventListener('pointerdown',e=>{e.preventDefault();jump()});
+const KM={ArrowLeft:'brake',ArrowRight:'gas'};
+addEventListener('keydown',e=>{if(!run)return;if(e.code=='Space'||e.code=='ArrowUp'){e.preventDefault();if(!e.repeat)jump()}else if(KM[e.code]){e.preventDefault();keys[KM[e.code]]=true}});
+addEventListener('keyup',e=>{if(KM[e.code])keys[KM[e.code]]=false});
+document.querySelectorAll('#pad button').forEach(b=>{const k=b.dataset.k,off=()=>keys[k]=false;
+b.addEventListener('pointerdown',e=>{e.preventDefault();if(k=='jump')jump();else keys[k]=true});
+['pointerup','pointercancel','pointerleave'].forEach(n=>b.addEventListener(n,off))});
+addEventListener('resize',size);
+shop();size();
+</script>
+</body>
+</html>
